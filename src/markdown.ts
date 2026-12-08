@@ -1,4 +1,4 @@
-import { marked } from "marked";
+import { marked, Renderer } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
 import "highlight.js/styles/github.css";
@@ -13,7 +13,14 @@ export function renderMarkdown(
   content: string,
   onToggleTask?: (index: number) => void,
 ): void {
-  const html = marked.parse(content) as string;
+  const renderer = new Renderer();
+  const taskAttribute = `data-task-${crypto.getRandomValues(new Uint32Array(2)).join("-")}`;
+  let taskIndex = 0;
+  if (onToggleTask) {
+    renderer.checkbox = (token) =>
+      Renderer.prototype.checkbox(token).replace("<input ", `<input ${taskAttribute}="${taskIndex++}" `);
+  }
+  const html = marked.parse(content, { renderer }) as string;
   // Igual que el regex por defecto de DOMPurify, más el esquema notely:
   // con el que la app sirve las imágenes pegadas.
   target.innerHTML = DOMPurify.sanitize(html, {
@@ -22,8 +29,9 @@ export function renderMarkdown(
   });
 
   if (onToggleTask) {
-    const boxes = target.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]');
-    boxes.forEach((box, index) => {
+    const boxes = target.querySelectorAll<HTMLInputElement>(`input[${taskAttribute}]`);
+    boxes.forEach((box) => {
+      const index = Number(box.getAttribute(taskAttribute));
       box.disabled = false;
       box.addEventListener("change", () => onToggleTask(index));
     });
@@ -34,28 +42,42 @@ export function renderMarkdown(
   }
 }
 
-/// Alterna la n-ésima casilla `[ ]`/`[x]` del Markdown, ignorando bloques
-/// de código (que no se renderizan como checkboxes). Devuelve el contenido
-/// actualizado, o null si no se encontró la casilla.
+function taskState(content: string, index: number): boolean | undefined {
+  let current = 0;
+  let checked: boolean | undefined;
+  marked.walkTokens(marked.lexer(content), (token) => {
+    if (token.type === "list_item" && token.task && current++ === index) {
+      checked = token.checked;
+    }
+  });
+  return checked;
+}
+
 export function toggleTaskInContent(content: string, index: number): string | null {
-  const lines = content.split("\n");
-  const taskRe = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])/;
-  let count = -1;
-  let inFence = false;
-  for (let i = 0; i < lines.length; i++) {
-    if (/^\s*(```|~~~)/.test(lines[i])) {
-      inFence = !inFence;
-      continue;
-    }
-    if (inFence) continue;
-    const m = lines[i].match(taskRe);
-    if (!m) continue;
-    count++;
-    if (count === index) {
-      const toggled = m[2] === " " ? "x" : " ";
-      lines[i] = m[1] + toggled + m[3] + lines[i].slice(m[0].length);
-      return lines.join("\n");
-    }
+  const candidates = [...content.matchAll(/(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\](?=[ \t])/g)]
+    .map((match) => match.index! + match[0].length - 2);
+  let low = 0;
+  let high = candidates.length;
+  // Marked decide qué candidatos son tareas. Cambiar solo el estado de las
+  // casillas hasta el punto medio permite ubicar la tarea en el texto.
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    let start = 0;
+    const probe = candidates.map((offset, position) => {
+      const part = content.slice(start, offset) + (position <= mid ? "x" : " ");
+      start = offset + 1;
+      return part;
+    }).join("") + content.slice(start);
+    const checked = taskState(probe, index);
+    if (checked === undefined) return null;
+    if (checked) high = mid;
+    else low = mid + 1;
   }
-  return null;
+  const offset = candidates[low];
+  if (offset === undefined) return null;
+  const toggled = content[offset] === " " ? "x" : " ";
+  const updated = content.slice(0, offset) + toggled + content.slice(offset + 1);
+  const before = taskState(content, index);
+  const after = taskState(updated, index);
+  return before !== undefined && after === !before ? updated : null;
 }
