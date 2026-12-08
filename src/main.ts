@@ -344,6 +344,7 @@ function addTagToNote(tag: string) {
   if (currentNoteTags().includes(tag)) return;
   footerTags = [...footerTags, tag];
   recordChange(true);
+  lastSnapshot = 0;
   scheduleSave();
   renderEditorTags();
   if (previewMode) renderPreviewFooter();
@@ -359,6 +360,7 @@ function removeTagFromNote(tag: string) {
     editor.value = removeTagFromText(editor.value, tag);
   }
   recordChange(true);
+  lastSnapshot = 0;
   scheduleSave();
   renderEditorTags();
   if (previewMode) renderPreviewFooter();
