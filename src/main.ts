@@ -8,6 +8,7 @@ import {
   createNote,
   deleteNote,
   deleteTagColor,
+  dismissMainWindow,
   getTagColors,
   listNotes,
   loadNote,
@@ -244,7 +245,7 @@ function renderList() {
     visible = visible.filter(
       (n) =>
         n.title.toLowerCase().includes(query) ||
-        n.preview.toLowerCase().includes(query) ||
+        n.search_text.includes(query) ||
         n.tags.some((t) => t.includes(query.replace(/^#/, ""))),
     );
   }
@@ -342,7 +343,9 @@ function renderEditorTags() {
 /// Añade una etiqueta al pie de la nota (no toca el cuerpo/textarea).
 function addTagToNote(tag: string) {
   if (currentNoteTags().includes(tag)) return;
-  footerTags.push(tag);
+  footerTags = [...footerTags, tag];
+  recordChange(true);
+  lastSnapshot = 0;
   scheduleSave();
   renderEditorTags();
   if (previewMode) renderPreviewFooter();
@@ -356,8 +359,9 @@ function removeTagFromNote(tag: string) {
   }
   if (extractTags(editor.value).includes(tag)) {
     editor.value = removeTagFromText(editor.value, tag);
-    recordChange(true);
   }
+  recordChange(true);
+  lastSnapshot = 0;
   scheduleSave();
   renderEditorTags();
   if (previewMode) renderPreviewFooter();
@@ -420,15 +424,16 @@ function closeTagSuggestions() {
 // El deshacer nativo del textarea no sobrevive a las ediciones
 // programáticas (pegar, checkboxes, etiquetas) ni al enrutado de atajos de
 // una menubar app, así que se lleva un historial propio por nota.
-let undoStack: string[] = [];
-let redoStack: string[] = [];
-let historyValue = "";
+type EditorSnapshot = { body: string; tags: string[] };
+let undoStack: EditorSnapshot[] = [];
+let redoStack: EditorSnapshot[] = [];
+let historyValue: EditorSnapshot = { body: "", tags: [] };
 let lastSnapshot = 0;
 
 function resetHistory() {
   undoStack = [];
   redoStack = [];
-  historyValue = editor.value;
+  historyValue = { body: editor.value, tags: footerTags };
   lastSnapshot = 0;
 }
 
@@ -436,7 +441,7 @@ function resetHistory() {
 /// tecleo (<600 ms entre pulsaciones) se agrupan en un solo paso; las
 /// ediciones programáticas fuerzan su propio paso con `force`.
 function recordChange(force = false) {
-  if (editor.value === historyValue) return;
+  if (editor.value === historyValue.body && footerTags === historyValue.tags) return;
   const now = Date.now();
   if (force || now - lastSnapshot > 600) {
     undoStack.push(historyValue);
@@ -444,29 +449,32 @@ function recordChange(force = false) {
   }
   lastSnapshot = now;
   redoStack = [];
-  historyValue = editor.value;
+  historyValue = { body: editor.value, tags: footerTags };
 }
 
 function undo() {
   const previous = undoStack.pop();
   if (previous === undefined) return;
-  redoStack.push(editor.value);
+  redoStack.push(historyValue);
   applyHistory(previous);
 }
 
 function redo() {
   const next = redoStack.pop();
   if (next === undefined) return;
-  undoStack.push(editor.value);
+  undoStack.push(historyValue);
   applyHistory(next);
 }
 
-function applyHistory(value: string) {
-  const cursor = firstDiffIndex(editor.value, value);
-  editor.value = value;
+function applyHistory(value: EditorSnapshot) {
+  const cursor = editor.value === value.body
+    ? editor.selectionStart
+    : firstDiffIndex(editor.value, value.body);
+  editor.value = value.body;
+  footerTags = value.tags;
   historyValue = value;
-  lastSnapshot = Date.now();
-  editor.selectionStart = editor.selectionEnd = Math.min(cursor, value.length);
+  lastSnapshot = 0;
+  editor.selectionStart = editor.selectionEnd = Math.min(cursor, value.body.length);
   editor.focus();
   scheduleSave();
   renderEditorTags();
@@ -482,9 +490,12 @@ function firstDiffIndex(a: string, b: string): number {
 
 // ---- Editor ----
 async function openNote(id: string) {
+  await flushSave();
+  const split = splitBody(await loadNote(id));
+  if (currentId === id && dirty) return;
+  while (dirty) await flushSave();
   currentId = id;
   currentPinned = notes.find((n) => n.id === id)?.pinned ?? false;
-  const split = splitBody(await loadNote(id));
   editor.value = split.body;
   footerTags = split.footerTags;
   resetHistory();
@@ -515,8 +526,9 @@ function scheduleSave() {
 
 async function flushSave() {
   clearTimeout(saveTimer);
-  if (!dirty || currentId === null) return;
+  if (!dirty) return;
   dirty = false;
+  if (currentId === null) return;
   await saveNote(currentId, joinBody(editor.value, footerTags));
   saveStatus.textContent = "Guardado";
 }
@@ -614,6 +626,7 @@ async function quit() {
 settingsBtn.addEventListener("click", () => void openSettings());
 newNoteBtn.addEventListener("click", newNote);
 quitBtn.addEventListener("click", quit);
+void listen("quit-requested", () => void quit());
 backBtn.addEventListener("click", closeEditor);
 deleteBtn.addEventListener("click", removeCurrentNote);
 pinBtn.addEventListener("click", togglePinCurrent);
@@ -756,7 +769,7 @@ document.addEventListener("keydown", (e) => {
     } else if (currentId !== null) {
       void closeEditor();
     } else {
-      void getCurrentWindow().hide();
+      void dismissMainWindow();
     }
   }
 });

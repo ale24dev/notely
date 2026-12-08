@@ -13,6 +13,7 @@ pub struct NoteMeta {
     pub id: String,
     pub title: String,
     pub preview: String,
+    pub search_text: String,
     /// Última modificación en milisegundos desde epoch.
     pub updated_at: u64,
     pub pinned: bool,
@@ -316,11 +317,20 @@ fn extract_tags(content: &str) -> Vec<String> {
             let Some(rest) = token.strip_prefix('#') else {
                 continue;
             };
-            let tag: String = rest
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
-                .collect::<String>()
-                .to_lowercase();
+            let mut end = 0;
+            let mut previous = None;
+            for (index, c) in rest.char_indices() {
+                if !(c.is_alphanumeric()
+                    || c == '-'
+                    || c == '_'
+                    || (c == '\u{0307}' && previous == Some('i')))
+                {
+                    break;
+                }
+                end = index + c.len_utf8();
+                previous = Some(c);
+            }
+            let tag = rest[..end].to_lowercase();
             if !tag.is_empty() && !tags.contains(&tag) {
                 tags.push(tag);
             }
@@ -344,6 +354,7 @@ fn meta_from_content(id: &str, content: &str, updated_at: u64, pinned: bool) -> 
         id: id.to_string(),
         title,
         preview,
+        search_text: content.to_lowercase(),
         updated_at,
         pinned,
         tags: extract_tags(content),
@@ -425,7 +436,7 @@ pub fn delete_note(app: AppHandle, id: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::extract_tags;
+    use super::{extract_tags, meta_from_content};
 
     #[test]
     fn extrae_tags_y_omite_encabezados_y_codigo() {
@@ -441,6 +452,21 @@ mod tests {
     #[test]
     fn sin_tags_devuelve_vacio() {
         assert!(extract_tags("# Solo un título\ny texto normal").is_empty());
+    }
+
+    #[test]
+    fn texto_de_busqueda_incluye_el_cuerpo_completo() {
+        let note = meta_from_content("nota", "# Título\nResumen\nTexto ÚNICO", 0, false);
+        assert_eq!(note.preview, "Resumen");
+        assert!(note.search_text.contains("texto único"));
+    }
+
+    #[test]
+    fn conserva_etiquetas_unicode_normalizadas() {
+        let expected = vec!["año", "canción", "i\u{0307}stanbul", "का"];
+        assert_eq!(extract_tags("Nota con #AÑO #Canción #İstanbul #का"), expected);
+        assert_eq!(extract_tags("#año #canción #i\u{0307}stanbul #का"), expected);
+        assert_eq!(extract_tags("#i\u{0301} #\u{0307} #a\u{0307}"), vec!["a", "i"]);
     }
 }
 

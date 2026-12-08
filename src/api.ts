@@ -4,6 +4,7 @@ export interface NoteMeta {
   id: string;
   title: string;
   preview: string;
+  search_text: string;
   updated_at: number;
   pinned: boolean;
   tags: string[];
@@ -69,6 +70,10 @@ export function openNoteInPopover(id: string): Promise<void> {
 
 export function openSettings(): Promise<void> {
   return invoke("open_settings");
+}
+
+export function dismissMainWindow(): Promise<void> {
+  return invoke("dismiss_main_window");
 }
 
 export type PasteResult =
