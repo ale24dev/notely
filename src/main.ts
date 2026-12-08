@@ -482,9 +482,12 @@ function firstDiffIndex(a: string, b: string): number {
 
 // ---- Editor ----
 async function openNote(id: string) {
+  await flushSave();
+  const split = splitBody(await loadNote(id));
+  if (currentId === id && dirty) return;
+  while (dirty) await flushSave();
   currentId = id;
   currentPinned = notes.find((n) => n.id === id)?.pinned ?? false;
-  const split = splitBody(await loadNote(id));
   editor.value = split.body;
   footerTags = split.footerTags;
   resetHistory();
