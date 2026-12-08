@@ -5,9 +5,11 @@ import { marked } from "marked";
 // el contenido completo tal cual se guarda en disco — estas funciones solo
 // deciden cómo se le presenta ese mismo contenido al usuario).
 
-const TAG_TOKEN_RE = /^[\p{L}\p{N}_-]+/u;
-const TAG_FULL_RE = /^[\p{L}\p{N}_-]+$/u;
-const TAG_FOOTER_RE = /^#[\p{L}\p{N}_-]+(?:[ \t]+#[\p{L}\p{N}_-]+)*$/u;
+// İ se convierte en i + punto combinante al pasar a minúsculas.
+const TAG_NAME = String.raw`(?:i\u0307|[\p{Alphabetic}\p{N}_-])+`;
+const TAG_TOKEN_RE = new RegExp(`^${TAG_NAME}`, "u");
+const TAG_FULL_RE = new RegExp(`^${TAG_NAME}$`, "u");
+const TAG_FOOTER_RE = new RegExp(`^#${TAG_NAME}(?:[ \t]+#${TAG_NAME})*$`, "u");
 
 /// Normaliza el nombre de una etiqueta: sin '#', en minúsculas y solo
 /// letras, números, guiones y guiones bajos (igual que el backend).

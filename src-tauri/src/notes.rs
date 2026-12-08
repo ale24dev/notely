@@ -316,11 +316,20 @@ fn extract_tags(content: &str) -> Vec<String> {
             let Some(rest) = token.strip_prefix('#') else {
                 continue;
             };
-            let tag: String = rest
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '-' || *c == '_')
-                .collect::<String>()
-                .to_lowercase();
+            let mut end = 0;
+            let mut previous = None;
+            for (index, c) in rest.char_indices() {
+                if !(c.is_alphanumeric()
+                    || c == '-'
+                    || c == '_'
+                    || (c == '\u{0307}' && previous == Some('i')))
+                {
+                    break;
+                }
+                end = index + c.len_utf8();
+                previous = Some(c);
+            }
+            let tag = rest[..end].to_lowercase();
             if !tag.is_empty() && !tags.contains(&tag) {
                 tags.push(tag);
             }
@@ -441,6 +450,14 @@ mod tests {
     #[test]
     fn sin_tags_devuelve_vacio() {
         assert!(extract_tags("# Solo un título\ny texto normal").is_empty());
+    }
+
+    #[test]
+    fn conserva_etiquetas_unicode_normalizadas() {
+        let expected = vec!["año", "canción", "i\u{0307}stanbul", "का"];
+        assert_eq!(extract_tags("Nota con #AÑO #Canción #İstanbul #का"), expected);
+        assert_eq!(extract_tags("#año #canción #i\u{0307}stanbul #का"), expected);
+        assert_eq!(extract_tags("#i\u{0301} #\u{0307} #a\u{0307}"), vec!["a", "i"]);
     }
 }
 
