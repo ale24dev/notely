@@ -8,6 +8,7 @@ import {
   createNote,
   deleteNote,
   deleteTagColor,
+  dismissMainWindow,
   getTagColors,
   listNotes,
   loadNote,
@@ -757,7 +758,7 @@ document.addEventListener("keydown", (e) => {
     } else if (currentId !== null) {
       void closeEditor();
     } else {
-      void getCurrentWindow().hide();
+      void dismissMainWindow();
     }
   }
 });

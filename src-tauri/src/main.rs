@@ -145,6 +145,7 @@ fn main() {
             is_sandboxed,
             open_note,
             open_settings,
+            dismiss_main_window,
             notes::list_notes,
             notes::load_note,
             notes::save_note,
@@ -293,6 +294,17 @@ fn open_note(app: AppHandle, id: String) {
     use tauri::Emitter;
     let _ = app.emit_to("main", "open-note", id);
     show_popover(&app);
+}
+
+#[tauri::command]
+fn dismiss_main_window(app: AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    #[cfg(target_os = "linux")]
+    let _ = window.minimize();
+    #[cfg(not(target_os = "linux"))]
+    let _ = window.hide();
 }
 
 /// Abre la ventana de Ajustes: a diferencia del popover y el widget, es una
@@ -498,8 +510,8 @@ fn show_popover(app: &AppHandle) {
     if let Some(pos) = popover_position(app, &window) {
         let _ = window.set_position(pos);
     }
-    let _ = window.show();
     #[cfg(target_os = "linux")]
     let _ = window.unminimize();
+    let _ = window.show();
     let _ = window.set_focus();
 }
