@@ -473,7 +473,7 @@ function applyHistory(value: EditorSnapshot) {
   editor.value = value.body;
   footerTags = value.tags;
   historyValue = value;
-  lastSnapshot = Date.now();
+  lastSnapshot = 0;
   editor.selectionStart = editor.selectionEnd = Math.min(cursor, value.body.length);
   editor.focus();
   scheduleSave();
