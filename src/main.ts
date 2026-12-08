@@ -518,8 +518,9 @@ function scheduleSave() {
 
 async function flushSave() {
   clearTimeout(saveTimer);
-  if (!dirty || currentId === null) return;
+  if (!dirty) return;
   dirty = false;
+  if (currentId === null) return;
   await saveNote(currentId, joinBody(editor.value, footerTags));
   saveStatus.textContent = "Guardado";
 }
