@@ -205,10 +205,12 @@ fn main() {
                     let handle = tray.app_handle();
                     // tray-icon emite el rect en físico: to_physical(1.0)
                     // solo extrae la variante, no reescala nada.
-                    handle.state::<TrayRect>().0.lock().unwrap().replace((
-                        rect.position.to_physical(1.0),
-                        rect.size.to_physical(1.0),
-                    ));
+                    handle
+                        .state::<TrayRect>()
+                        .0
+                        .lock()
+                        .unwrap()
+                        .replace((rect.position.to_physical(1.0), rect.size.to_physical(1.0)));
                     toggle_window(handle);
                 }
             });
