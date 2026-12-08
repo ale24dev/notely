@@ -245,7 +245,7 @@ function renderList() {
     visible = visible.filter(
       (n) =>
         n.title.toLowerCase().includes(query) ||
-        n.preview.toLowerCase().includes(query) ||
+        n.search_text.includes(query) ||
         n.tags.some((t) => t.includes(query.replace(/^#/, ""))),
     );
   }

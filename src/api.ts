@@ -4,6 +4,7 @@ export interface NoteMeta {
   id: string;
   title: string;
   preview: string;
+  search_text: string;
   updated_at: number;
   pinned: boolean;
   tags: string[];
