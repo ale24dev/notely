@@ -71,6 +71,10 @@ export function openSettings(): Promise<void> {
   return invoke("open_settings");
 }
 
+export function dismissMainWindow(): Promise<void> {
+  return invoke("dismiss_main_window");
+}
+
 export type PasteResult =
   | { kind: "text"; text: string }
   | { kind: "image"; markdown: string }

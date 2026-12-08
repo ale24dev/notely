@@ -13,6 +13,9 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize,
 };
 
+#[cfg(target_os = "linux")]
+use tauri::Emitter;
+
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{
     tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
@@ -117,9 +120,9 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
 
-    // En macOS el cierre al perder foco lo gestiona window_did_resign_key
-    // del panel; en el resto de plataformas, el evento de foco de la ventana.
-    #[cfg(not(target_os = "macos"))]
+    // En macOS el panel se oculta al perder el foco; en Linux se usa una
+    // ventana normal. En otras plataformas se usa el evento de foco.
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let builder = builder.on_window_event(|window, event| {
         // Solo el popover se cierra al perder el foco; el widget de
         // escritorio permanece visible.
@@ -142,6 +145,7 @@ fn main() {
             is_sandboxed,
             open_note,
             open_settings,
+            dismiss_main_window,
             notes::list_notes,
             notes::load_note,
             notes::save_note,
@@ -186,36 +190,70 @@ fn main() {
 
             let tray_icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
 
-            // Sin menú nativo: si el tray tiene un menú adjunto, macOS puede
-            // quedarse los clics para mostrarlo y la ventana nunca se abre.
-            // Cualquier clic (izquierdo o derecho) alterna el popover; salir
-            // de la app se hace desde la propia UI (botón de apagado o ⌘Q).
-            TrayIconBuilder::with_id("main-tray")
+            // En macOS no se adjunta un menú porque puede interceptar los
+            // clics que alternan el popover.
+            let tray = TrayIconBuilder::with_id("main-tray")
                 .icon(tray_icon)
                 .icon_as_template(true)
-                .tooltip("Notely")
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        rect,
-                        button_state: MouseButtonState::Down,
-                        ..
-                    } = &event
-                    {
-                        let handle = tray.app_handle();
-                        // tray-icon emite el rect en físico: to_physical(1.0)
-                        // solo extrae la variante, no reescala nada.
-                        handle.state::<TrayRect>().0.lock().unwrap().replace((
-                            rect.position.to_physical(1.0),
-                            rect.size.to_physical(1.0),
-                        ));
-                        toggle_window(handle);
-                    }
-                })
-                .build(app)?;
+                .tooltip("Notely");
+            let tray = tray.on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    rect,
+                    button_state: MouseButtonState::Down,
+                    ..
+                } = &event
+                {
+                    let handle = tray.app_handle();
+                    // tray-icon emite el rect en físico: to_physical(1.0)
+                    // solo extrae la variante, no reescala nada.
+                    handle
+                        .state::<TrayRect>()
+                        .0
+                        .lock()
+                        .unwrap()
+                        .replace((rect.position.to_physical(1.0), rect.size.to_physical(1.0)));
+                    toggle_window(handle);
+                }
+            });
+
+            #[cfg(target_os = "linux")]
+            let tray = {
+                let menu = tauri::menu::MenuBuilder::new(app)
+                    .text("open-notely", "Abrir Notely")
+                    .text("quit-notely", "Salir de Notely")
+                    .build()?;
+                tray.menu(&menu)
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "open-notely" => show_popover(app),
+                        "quit-notely" => {
+                            let _ = app.emit_to("main", "quit-requested", ());
+                        }
+                        _ => {}
+                    })
+            };
+            tray.build(app)?;
 
             // Restaura el widget de escritorio si el usuario lo dejó activo.
             if notes::load_settings(app.handle()).widget_enabled {
                 apply_widget_visibility(app.handle(), true);
+            }
+
+            #[cfg(target_os = "linux")]
+            {
+                let window = app
+                    .get_webview_window("main")
+                    .expect("la ventana principal debe existir");
+                window.set_decorations(true)?;
+                window.set_skip_taskbar(false)?;
+                window.set_always_on_top(false)?;
+                let handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = handle.emit_to("main", "quit-requested", ());
+                    }
+                });
+                show_popover(app.handle());
             }
 
             // La ventana de Ajustes se oculta al cerrarla en vez de
@@ -256,6 +294,17 @@ fn open_note(app: AppHandle, id: String) {
     use tauri::Emitter;
     let _ = app.emit_to("main", "open-note", id);
     show_popover(&app);
+}
+
+#[tauri::command]
+fn dismiss_main_window(app: AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    #[cfg(target_os = "linux")]
+    let _ = window.minimize();
+    #[cfg(not(target_os = "linux"))]
+    let _ = window.hide();
 }
 
 /// Abre la ventana de Ajustes: a diferencia del popover y el widget, es una
@@ -461,6 +510,8 @@ fn show_popover(app: &AppHandle) {
     if let Some(pos) = popover_position(app, &window) {
         let _ = window.set_position(pos);
     }
+    #[cfg(target_os = "linux")]
+    let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
 }

@@ -8,6 +8,7 @@ import {
   createNote,
   deleteNote,
   deleteTagColor,
+  dismissMainWindow,
   getTagColors,
   listNotes,
   loadNote,
@@ -614,6 +615,7 @@ async function quit() {
 settingsBtn.addEventListener("click", () => void openSettings());
 newNoteBtn.addEventListener("click", newNote);
 quitBtn.addEventListener("click", quit);
+void listen("quit-requested", () => void quit());
 backBtn.addEventListener("click", closeEditor);
 deleteBtn.addEventListener("click", removeCurrentNote);
 pinBtn.addEventListener("click", togglePinCurrent);
@@ -756,7 +758,7 @@ document.addEventListener("keydown", (e) => {
     } else if (currentId !== null) {
       void closeEditor();
     } else {
-      void getCurrentWindow().hide();
+      void dismissMainWindow();
     }
   }
 });
