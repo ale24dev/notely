@@ -1,10 +1,15 @@
+import { marked } from "marked";
+
 // Parsing de etiquetas y separación cuerpo/pie de una nota. Todo en el
 // cliente, como réplica de extract_tags de Rust (que sigue operando sobre
 // el contenido completo tal cual se guarda en disco — estas funciones solo
 // deciden cómo se le presenta ese mismo contenido al usuario).
 
-const TAG_TOKEN_RE = /^[\p{L}\p{N}_-]+/u;
-const TAG_FULL_RE = /^[\p{L}\p{N}_-]+$/u;
+// İ se convierte en i + punto combinante al pasar a minúsculas.
+const TAG_NAME = String.raw`(?:i\u0307|[\p{Alphabetic}\p{N}_-])+`;
+const TAG_TOKEN_RE = new RegExp(`^${TAG_NAME}`, "u");
+const TAG_FULL_RE = new RegExp(`^${TAG_NAME}$`, "u");
+const TAG_FOOTER_RE = new RegExp(`^#${TAG_NAME}(?:[ \t]+#${TAG_NAME})*$`, "u");
 
 /// Normaliza el nombre de una etiqueta: sin '#', en minúsculas y solo
 /// letras, números, guiones y guiones bajos (igual que el backend).
@@ -43,9 +48,14 @@ export function extractTags(content: string): string[] {
 
 /// ¿Es `line` una línea compuesta solo por etiquetas (todas sus palabras
 /// son tokens `#tag`)? Una línea vacía no cuenta.
-function isTagOnlyLine(line: string): boolean {
-  const tokens = line.trim().split(/\s+/).filter(Boolean);
-  return tokens.length > 0 && tokens.every((t) => parseTagToken(t) !== null);
+function isTagFooter(content: string, line: string): boolean {
+  const candidate = line.trimEnd();
+  if (!TAG_FOOTER_RE.test(candidate)) return false;
+  const tokens = marked.lexer(content);
+  let end = tokens.length;
+  while (end > 0 && tokens[end - 1].type === "space") end--;
+  const last = tokens[end - 1];
+  return last?.type === "paragraph" && last.raw.trimEnd() === candidate;
 }
 
 export interface SplitNote {
@@ -64,7 +74,7 @@ export function splitBody(content: string): SplitNote {
   const lines = content.split("\n");
   let end = lines.length;
   while (end > 0 && lines[end - 1].trim() === "") end--;
-  if (end === 0 || !isTagOnlyLine(lines[end - 1])) {
+  if (end === 0 || !isTagFooter(content, lines[end - 1])) {
     return { body: content, footerTags: [] };
   }
   const footerTags = [
